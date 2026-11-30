@@ -1,0 +1,99 @@
+---
+title: Running a Solidity prerelease
+description: How to build and test your project with a Solidity prerelease, like 0.9.0-pre.1
+sidebar:
+  label: Running a Solidity prerelease
+  order: 11
+---
+
+import Run from "@hh/Run.astro";
+
+The Solidity team publishes prereleases of upcoming compiler versions, like `0.9.0-pre.1`, so that you can try your contracts against them before the release. This guide shows you how to build and test your project with Solidity `0.9.0-pre.1`.
+
+## Configuring the prerelease
+
+Set the compiler version to the prerelease's full version:
+
+```ts
+// hardhat.config.ts
+import { defineConfig } from "hardhat/config";
+
+export default defineConfig({
+  //...
+  solidity: {
+    version: "0.9.0-pre.1",
+  },
+});
+```
+
+Hardhat downloads a prerelease only when you configure its full version, including the `-pre.1` suffix. A plain `0.9.0` always means the release, so you never get a prerelease by accident.
+
+With that in place, build your project as usual:
+
+<Run command="hardhat build" />
+
+Hardhat prints the compiler it used, along with a warning from `solc` itself:
+
+```
+Warning: This is a pre-release compiler version, please do not use it in production.
+
+Compiled 2 Solidity files with solc 0.9.0-pre.1 (evm target: osaka)
+```
+
+Your tests run on the prerelease too, including Solidity tests, TypeScript tests, coverage, and gas statistics:
+
+<Run command="hardhat test" />
+
+## Making your pragmas match the prerelease
+
+Hardhat matches a prerelease against version pragmas the same way `solc` does. If `solc` would refuse to compile a file with the prerelease, Hardhat won't select the prerelease for it.
+
+The rule `solc` follows is that a prerelease comes just before its release: `0.9.0-pre.1` is higher than every `0.8` version, but lower than `0.9.0`. For example:
+
+| Pragma                              | Matches `0.9.0-pre.1` |
+| ----------------------------------- | --------------------- |
+| `pragma solidity >=0.8.20;`         | Yes                   |
+| `pragma solidity <0.9.0;`           | Yes                   |
+| `pragma solidity >=0.8.20 <0.10.0;` | Yes                   |
+| `pragma solidity ^0.8.20;`          | No                    |
+| `pragma solidity ^0.9.0;`           | No                    |
+| `pragma solidity >=0.9.0;`          | No                    |
+
+This has two consequences that are easy to miss:
+
+- **Caret pragmas don't match `0.9.0-pre.1`.** `^0.8.20` stops before any `0.9.0` prerelease, and `^0.9.0` starts at the `0.9.0` release. To try your contracts with the prerelease, change your caret pragmas to a range, like `>=0.8.20` or `>=0.8.20 <0.10.0`.
+- **A pragma that stops below `0.9.0` matches the prerelease.** A file with `pragma solidity <0.9.0` can be compiled with `0.9.0-pre.1`, because the prerelease is lower than `0.9.0`.
+
+Write your pragmas with full versions, like `>=0.8.20`. Hardhat doesn't match a prerelease against pragmas with a partial version, like `0.9`, `0.9.x`, or `>=0.8`.
+
+If no configured compiler matches a file's pragma, Hardhat stops with an error that names the file, before running `solc`.
+
+## Trying the prerelease alongside your current compiler
+
+You can add the prerelease to the compilers you already use:
+
+```ts
+// hardhat.config.ts
+import { defineConfig } from "hardhat/config";
+
+export default defineConfig({
+  //...
+  solidity: {
+    compilers: [
+      {
+        version: "0.8.30",
+      },
+      {
+        version: "0.9.0-pre.1",
+      },
+    ],
+  },
+});
+```
+
+Hardhat compiles each file with the [highest configured version](/docs/cookbook/multiple-solidity-versions) that matches its pragma and the pragmas of its dependencies. With the configuration above:
+
+- A file with `pragma solidity >=0.8.20` is compiled with `0.9.0-pre.1`.
+- A file with `pragma solidity ^0.8.20` is compiled with `0.8.30`, since its pragma doesn't match the prerelease.
+
+To keep a specific file on your current compiler, even though its pragma matches the prerelease, use [`overrides`](/docs/cookbook/multiple-solidity-versions#overriding-version-selection-for-a-file).
